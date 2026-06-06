@@ -1,0 +1,800 @@
+javascript: (function () {
+  if (window.wikiWpmBotExists) {
+    alert("البوت شغال بالفعل!");
+    return;
+  }
+  window.wikiWpmBotExists = window.wikiWpmBotEnabled = true;
+  const btn = document.createElement("button");
+  Object.assign(btn.style, {
+    position: "fixed",
+    top: "10px",
+    left: "10px",
+    zIndex: "99999",
+    width: "20px",
+    height: "20px",
+    borderRadius: "50%",
+    border: "2px solid #fff",
+    backgroundColor: "#2ecc71",
+    cursor: "pointer",
+    boxShadow: "0 0 8px rgba(0,0,0,0.5)",
+  });
+  btn.id = "wpm-toggle-btn";
+  btn.title = "حالة السكربت: يعمل (أخضر)";
+  document.body.appendChild(btn);
+  btn.addEventListener("click", () => {
+    window.wikiWpmBotEnabled = !window.wikiWpmBotEnabled;
+    btn.style.backgroundColor = window.wikiWpmBotEnabled
+      ? "#2ecc71"
+      : "#e74c3c";
+    btn.title =
+      "حالة السكربت: " +
+      (window.wikiWpmBotEnabled ? "يعمل (أخضر)" : "متوقف (أحمر)");
+  });
+  
+  // روابط استيراد البيانات
+  const targetUrl = "https://raw.githubusercontent.com/AL3ATEL/Wwweeeke/refs/heads/main/m8alatweke.txt";
+  const jashUrl = "https://raw.githubusercontent.com/Kkwkwoxoww/HHH/refs/heads/main/final_cleaned_quotes_ultra_clean.txt"; 
+  
+  // كلمات قسم طش
+  const tashWords = [
+    "كمل", "واصل", "مدري", "ليه", "احسك", "سريع", "بس", "انت", "كل", "شوي", "روح",
+    "كيف", "اكتب", "عليك", "الحين", "يلا", "واحد", "اسرع", "من", "بطه", "عمري",
+    "فيك", "انت", "كله", "لك", "وين", "عليه", "خايف", "بطل", "سهل", "يا شيخ", "روح",
+    "شلون", "ضمير", "عائلة", "كيف", "الحين", "الوضع", "حلو", "بطل", "اشوفك", "ما",
+    "واصل", "كنق", "عمري", "شنب", "واصل", "كيفك", "ايه", "يلا", "عليك", "مستمر",
+    "سهل", "كله", "فاخر", "اصمل", "تطير", "مقال", "رقم", "اسلم", "شلون", "شيخ",
+    "طويله", "شويتين", "حرام", "اليوم", "خفت", "مني", "تحس", "اني", "بخليك", "حالك",
+    "في", "فحل", "شوف", "عيني", "بسيط", "ليه", "ايه", "ادري", "تقول", "رجال", "يا",
+    "اركب"
+  ];
+  const defaultWords = [
+    "شمل", "طيب", "طير", "كيف", "كل", "شرح", "علي", "كف", "حب", "عصب", "صك", "سين",
+    "سور", "عين", "صح", "رد", "شي", "فن", "صمت", "سكت", "فم", "فاس", "شمس", "صوت",
+    "صيف", "صوف", "عقل", "درب", "سمع", "ظل", "رسم", "حلم", "قلم", "بوس", "دوس", "تم",
+    "ذهب", "قوي", "دب", "كثر", "صد", "من", "جبل", "هي", "باب", "كان", "بيت", "قمر",
+  ];
+  let currentSentence = "",
+    sentenceActive = false,
+    startTime = 0,
+    isCurrentTak = false,
+    isTashMode = false,
+    isShartMode = false,
+    isJashMode = false,
+    isDoubleMode = false,
+    isAsMode = false,
+    isAksMode = false,
+    currentQuestionText = ""; 
+
+  let recentConditions = []; 
+  
+  let userMaqCounts = {};
+  let userJashCounts = {};
+  let userShartCounts = {};
+  let userDoubleCounts = {};
+  let userAsCounts = {};
+  let userTakCounts = {};
+  let userTashCounts = {};
+  let userAksCounts = {};
+
+  // متغيرات الجولة المحدثة
+  let isTournamentActive = false;
+  let isTournamentPaused = false;
+  let isWaitingForTournamentCount = false;
+  let isWaitingForTournamentModes = false; 
+  let chosenTournamentModes = []; 
+  let tournamentModeIndex = 0; 
+  let tournamentTarget = 0;
+  let tournamentScores = {};
+  let tournamentTimeout = null;
+  let tournamentIdleTimeout = null;
+  let tournamentRoundMode = "wiki"; 
+
+  function resetIdleTimeout() {
+    clearTimeout(tournamentIdleTimeout);
+    if (isTournamentPaused) return;
+    tournamentIdleTimeout = setTimeout(() => {
+      if (isTournamentActive) {
+        isTournamentActive = false;
+        sendToChat("انتهت الجولة לعدم وجود إجابات لمدة 3 دقائق.");
+        clearTimeout(tournamentTimeout);
+        sentenceActive = false;
+      }
+    }, 180000);
+  }
+
+  function startTournamentRound() {
+    clearTimeout(tournamentTimeout);
+    if (!isTournamentActive || isTournamentPaused) return;
+    
+    fetchAndSend(15, tournamentRoundMode); 
+    
+    if (chosenTournamentModes.length > 0) {
+      tournamentModeIndex = (tournamentModeIndex + 1) % chosenTournamentModes.length;
+      tournamentRoundMode = chosenTournamentModes[tournamentModeIndex];
+    }
+
+    tournamentTimeout = setTimeout(() => {
+      if (isTournamentActive && sentenceActive && !isTournamentPaused) {
+        sendToChat("شطب");
+        setTimeout(() => startTournamentRound(), 1000);
+      }
+    }, 13000); 
+  }
+
+  function sendScoreboard() {
+    let sorted = Object.entries(tournamentScores).sort((a, b) => b[1] - a[1]);
+    if (sorted.length === 0) return;
+    let msg = "النشرة : " + sorted.map((s) => s[1] + " : " + s[0]).join(" ، ");
+    sendToChat(msg);
+  }
+
+  const rnd = (arr) => arr[Math.floor(Math.random() * arr.length)];
+  
+  function generateTakSentence(count) {
+    return Array.from(
+      { length: count },
+      () => rnd(defaultWords) + "(" + (Math.floor(Math.random() * 3) + 2) + ")"
+    ).join(" ");
+  }
+  
+  function getTakExpected(s) {
+    return s
+      .split(/\s+/)
+      .map((p) => {
+        const m = p.match(/^([^\(]+)\((\d+)\)$/);
+        return m ? Array(+m[2]).fill(m[1].trim()).join(" ") : p
+      })
+      .join(" ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function applyAsDecoration(sentence) {
+    const words = sentence.split(/(\s+)/);
+    const detachedPrecedents = ['ا', 'أ', 'إ', 'آ', 'د', 'ذ', 'ر', 'ز', 'و', 'ؤ', 'ة'];
+
+    return words.map(word => {
+      if (/^\s+$/.test(word)) return word;
+      
+      let transformed = "";
+      let len = word.length;
+      
+      for (let i = 0; i < len; i++) {
+        let ch = word[i];
+        let isLastLetter = true;
+        for (let j = i + 1; j < len; j++) {
+          if (!/[،,.\/#!$%\^&\*;:{}=\-_`~()؟؛"⚡«»'']/g.test(word[j])) {
+            isLastLetter = false;
+            break;
+          }
+        }
+        
+        if (ch === 'أ') {
+          if (i === 0) transformed += 'ٲ';
+          else if (isLastLetter) transformed += 'ــٲ';
+          else transformed += ch;
+        }
+        else if (ch === 'ل') {
+          transformed += isLastLetter ? 'ل' : 'لــ';
+        }
+        else if (ch === 'إ') {
+          if (i === 0) transformed += 'ٳ';
+          else if (isLastLetter) transformed += 'ــٳ';
+          else transformed += ch;
+        }
+        else if (ch === 'ث') {
+          if (isLastLetter && i > 0 && detachedPrecedents.includes(word[i - 1])) {
+            transformed += 'ٽ';
+          } else {
+            transformed += ch;
+          }
+        }
+        else if (ch === 'ن') {
+          if (isLastLetter && i > 0 && detachedPrecedents.includes(word[i - 1])) {
+            transformed += 'ںُ';
+          } else {
+            transformed += ch;
+          }
+        }
+        else if (ch === 'ر') {
+          const noKashidaPrecedents = [...detachedPrecedents, 'ر', 'ز', 'ث', 'ن', 'إ', 'أ'];
+          if (i === 0 || (i > 0 && noKashidaPrecedents.includes(word[i - 1]))) {
+            transformed += 'ڕ';
+          } else {
+            transformed += 'ــڕ';
+          }
+        }
+        else if (ch === 'و' || ch === 'ؤ') {
+          const noKashidaPrecedents = [...detachedPrecedents, 'ر', 'ز', 'ث', 'ن', 'إ', 'أ'];
+          if (i === 0 || (i > 0 && noKashidaPrecedents.includes(word[i - 1]))) {
+            transformed += 'ۆ';
+          } else {
+            transformed += 'ــۆ';
+          }
+        }
+        else if (ch === 'ق') transformed += isLastLetter ? 'ࢥ' : 'ࢥــ';
+        else if (ch === 'م') transformed += isLastLetter ? 'ݦ' : 'ݦــ';
+        else if (ch === 'ب') transformed += isLastLetter ? 'ࢠ' : 'ࢠــ';
+        else if (ch === 'ج') transformed += isLastLetter ? 'ڄ' : 'ڄــ';
+        else if (ch === 'ك') transformed += isLastLetter ? 'ڭ' : 'ڭــ';
+        else if (ch === 'ه' || ch === 'ة') {
+          if (isLastLetter && i > 0 && detachedPrecedents.includes(word[i - 1])) {
+            transformed += 'ۂ';
+          } else {
+            transformed += ch;
+          }
+        } else {
+          transformed += ch;
+        }
+      }
+      return transformed;
+    }).join("");
+  }
+
+  function applyShartTransformation(wordsArr, condition) {
+    let w = [...wordsArr];
+    if (w.length === 0) return "";
+
+    const disassemble = (word) => {
+      let clean = word.replace(/[،,.\/#!$%\^&\*;:{}=\-_`~()؟؛"⚡«»'']/g, "");
+      return clean.split("").filter(Boolean).join(" ");
+    };
+
+    switch (condition) {
+      case "اول كلمتين دبل":
+        if (w.length >= 2) w.splice(0, 2, w[0], w[0], w[1], w[1]);
+        else if (w.length === 1) w.splice(0, 1, w[0], w[0]);
+        break;
+      case "اكتب المقاله عكس":
+        w.reverse();
+        break;
+      case "فكك الكلمه اللتي قبل الاخيره":
+        if (w.length >= 2) w[w.length - 2] = disassemble(w[w.length - 2]);
+        else w[0] = disassemble(w[0]);
+        break;
+      case "فكك الكلمه الثانيه":
+        if (w.length >= 2) w[1] = disassemble(w[1]);
+        else w[0] = disassemble(w[0]);
+        break;
+      case "بدل اخر كلمتين":
+        if (w.length >= 2) {
+          let tmp = w[w.length - 1];
+          w[w.length - 1] = w[w.length - 2];
+          w[w.length - 2] = tmp;
+        }
+        break;
+      case "كرر أول كلمة وآخر كلمة":
+        if (w.length >= 2) {
+          w[0] = w[0] + " " + w[0];
+          w[w.length - 1] = w[w.length - 1] + " " + w[w.length - 1];
+        } else if (w.length === 1) {
+          w[0] = w[0] + " " + w[0];
+        }
+        break;
+      case "فكك آخر كلمة":
+        w[w.length - 1] = disassemble(w[w.length - 1]);
+        break;
+      case "فكك أول كلمة":
+        w[0] = disassemble(w[0]);
+        break;
+    }
+    return w.join(" ");
+  }
+
+  async function fetchAndSend(n, mode) {
+    try {
+      isCurrentTak = mode === "tak";
+      isTashMode = mode === "tash";
+      isShartMode = mode === "shart";
+      isJashMode = mode === "jash";
+      isDoubleMode = mode === "double";
+      isAsMode = mode === "as";
+      isAksMode = mode === "aks";
+
+      let targetCount = n > 0 ? n : Math.floor(Math.random() * (20 - 7 + 1)) + 7;
+      
+      if (mode === "double" || mode === "aks") {
+        if (n === 15) { 
+          targetCount = Math.floor(Math.random() * (7 - 4 + 1)) + 4;
+        } else {
+          targetCount = n > 0 ? n : Math.floor(Math.random() * (7 - 4 + 1)) + 4;
+        }
+      }
+
+      if (mode === "tak") {
+        let takCount = n > 0 ? n : 4;
+        currentSentence = generateTakSentence(takCount);
+        currentQuestionText = currentSentence;
+        sendToChat("ق4");
+        setTimeout(() => { if (!isTournamentPaused) sendToChat(currentSentence); }, 150);
+        return;
+      } 
+      
+      if (mode === "tash") {
+        let selected = [];
+        while (selected.length < targetCount) {
+          selected.push(rnd(tashWords));
+        }
+        selected = selected.slice(0, targetCount);
+        
+        currentSentence = selected.join(" ");
+        const questionText = selected.join(" ، ");
+        currentQuestionText = questionText; 
+        
+        sendToChat("ق4");
+        setTimeout(() => { if (!isTournamentPaused) sendToChat(questionText); }, 150);
+        return;
+      } 
+
+      const currentUrl = (mode === "jash") ? jashUrl : targetUrl;
+      const data = (await (await fetch(currentUrl)).text())
+        .split("\n")
+        .map((l) => l.trim())
+        .filter(Boolean);
+      
+      let accumulatedWords = [];
+      while (accumulatedWords.length < targetCount) {
+        let line = rnd(data);
+        
+        let lineWords = line.split(/\s+/)
+          .map(word => word.replace(/[،,.\/#!$%\^&\*;:{}=\-_`~()؟؛"⚡«»'']/g, "").trim())
+          .filter(word => word.length > 0);
+
+        if (lineWords.length > 0) {
+          accumulatedWords.push(...lineWords);
+        }
+      }
+      
+      const selectedWords = accumulatedWords.slice(0, targetCount);
+
+      if (mode === "shart") {
+        const shartConditions = [
+          "اول كلمتين دبل", "اكتب المقاله عكس", "فكك الكلمه اللتي قبل الاخيره",
+          "فكك الكلمه الثانيه", "بدل اخر كلمتين", "كرر أول كلمة وآخر كلمة",
+          "فكك آخر كلمة", "فكك أول كلمة"
+        ];
+        
+        const availableConditions = shartConditions.filter(c => !recentConditions.includes(c));
+        const listToPickFrom = availableConditions.length > 0 ? availableConditions : shartConditions;
+        const chosenCondition = rnd(listToPickFrom);
+        
+        recentConditions.push(chosenCondition);
+        if (recentConditions.length > 4) recentConditions.shift();
+
+        const transformedSentence = applyShartTransformation(selectedWords, chosenCondition);
+        currentSentence = transformedSentence;
+        
+        const formattedOriginal = selectedWords.join(" ، ");
+        currentQuestionText = formattedOriginal; 
+
+        sendToChat("ق4");
+        setTimeout(() => {
+          if (isTournamentPaused) return;
+          sendToChat(chosenCondition); 
+          setTimeout(() => {
+            if (isTournamentPaused) return;
+            sendToChat(formattedOriginal); 
+          }, 1000);
+        }, 150);
+        return;
+      } 
+      
+      if (mode === "as") {
+        const originalSentence = selectedWords.join(" ");
+        currentSentence = originalSentence;
+        const decoratedText = applyAsDecoration(originalSentence);
+        currentQuestionText = decoratedText;
+
+        sendToChat("ق4");
+        setTimeout(() => { if (!isTournamentPaused) sendToChat(decoratedText); }, 150);
+        return;
+      } 
+
+      if (mode === "aks") {
+        currentSentence = [...selectedWords].reverse().join(" ");
+        const formattedText = selectedWords.join(" ، ");
+        currentQuestionText = formattedText;
+
+        sendToChat("ق4");
+        setTimeout(() => { if (!isTournamentPaused) sendToChat(formattedText); }, 150);
+        return;
+      }
+
+      const originalSentence = selectedWords.join(" ");
+      currentSentence = originalSentence;
+      const formattedText = selectedWords.join(" ، ");
+      currentQuestionText = formattedText; 
+
+      sendToChat("ق4");
+      setTimeout(() => { if (!isTournamentPaused) sendToChat(formattedText); }, 150);
+
+    } catch (e) {
+      console.error("خطأ في جلب البيانات:", e);
+    }
+  }
+
+  function sendToChat(text) {
+    const input = document.querySelector("#tbox"),
+      btn = document.querySelector(".btn-primary") || document.querySelector("#sendbtn");
+    if (!input) return;
+    input.value = text;
+    ["input", "change"].forEach((ev) => input.dispatchEvent(new Event(ev, { bubbles: true })));
+    setTimeout(() => {
+      if (typeof Tsend_TIGERHOST_UPLOAD === "function") Tsend_TIGERHOST_UPLOAD();
+      else if (btn) btn.click();
+      else input.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, keyCode: 13, key: "Enter" }));
+    }, 10);
+  }
+
+  const chatBox = document.querySelector("#d2");
+  if (!chatBox) {
+    alert("لم يتم العثور على صندوق الشات");
+    return;
+  }
+
+  new MutationObserver((mutations) => {
+    if (!window.wikiWpmBotEnabled) return;
+    for (const m of mutations) {
+      for (const node of m.addedNodes) {
+        if (node.nodeType !== 1) continue;
+        const msgNode = node.querySelector(".u-msg") || node.querySelector(".msg") || node;
+        let msgText = msgNode.textContent || "";
+
+        if (currentQuestionText) {
+          const cleanMsgSpace = msgText.replace(/\s+/g, "");
+          const cleanTargetSpace = currentQuestionText.replace(/\s+/g, "");
+          if (cleanMsgSpace.includes(cleanTargetSpace)) {
+            currentQuestionText = "";
+            startTime = performance.now(); 
+            sentenceActive = true;          
+            continue;
+          }
+        }
+
+        const nameEl = node.querySelector(".u-name") || node.querySelector(".name") || node.querySelector("b") || node.querySelector("span");
+        const senderName = nameEl ? nameEl.textContent.trim().replace(/[:\s\-]/g, "") : "شخص ما";
+
+        if (nameEl && msgText.includes(nameEl.textContent)) {
+          msgText = msgText.replace(nameEl.textContent, "");
+        }
+
+        let cleanMsg = msgText.replace(/^[:\s\-،,]+/, "").trim();
+
+        if (isTournamentActive) {
+          if (cleanMsg === "وقف الجولة مؤقت" || cleanMsg === "وقف الجوله مؤقت") {
+            isTournamentPaused = true;
+            sentenceActive = false;
+            clearTimeout(tournamentTimeout);
+            clearTimeout(tournamentIdleTimeout);
+            sendToChat("تم إيقاف الجولة مؤقتاً. اكتب (كمل!) للاستئناف.");
+            return;
+          }
+          if (cleanMsg === "انهي الجولة" || cleanMsg === "انهي الجوله") {
+            isTournamentActive = false;
+            isTournamentPaused = false;
+            clearTimeout(tournamentTimeout);
+            clearTimeout(tournamentIdleTimeout);
+            sentenceActive = false;
+
+            let sorted = Object.entries(tournamentScores).sort((a, b) => b[1] - a[1]);
+            if (sorted.length === 0) {
+              sendToChat("تم إنهاء الجولة ولا توجد نقاط مسجلة.");
+            } else {
+              const topWinner = sorted[0][0];
+              setTimeout(() => sendToChat("م4"), 50);
+              setTimeout(() => sendToChat("م4"), 200);
+              setTimeout(() => sendToChat("م4"), 350);
+              setTimeout(() => sendToChat("مبروك الفائز في الجولة " + topWinner + " يعطيكم العافية كل من شارك بالجولة"), 1500);
+            }
+            return;
+          }
+          if (isTournamentPaused && cleanMsg === "كمل!") {
+            isTournamentPaused = false;
+            sendToChat("تم استئناف الجولة!");
+            resetIdleTimeout();
+            startTournamentRound();
+            return;
+          }
+        }
+
+        const isJolahCommand = cleanMsg === "جولة!" || cleanMsg === "جوله!";
+        if (isJolahCommand && !isTournamentActive && !isWaitingForTournamentCount && !isWaitingForTournamentModes) {
+          isWaitingForTournamentCount = true;
+          sendToChat("من كم تبي الجولة؟");
+          return;
+        }
+        
+        if (isWaitingForTournamentCount && !isNaN(cleanMsg) && cleanMsg !== "") {
+          let num = parseInt(cleanMsg);
+          if (num > 0 && num <= 50) {
+            tournamentTarget = num;
+            isWaitingForTournamentCount = false;
+            isWaitingForTournamentModes = true;
+            chosenTournamentModes = [];
+            sendToChat("وش الأقسام اللي تبيها في الجولة");
+          }
+          return;
+        }
+
+        if (isWaitingForTournamentModes) {
+          if (cleanMsg === "0") {
+            if (chosenTournamentModes.length === 0) {
+              sendToChat("لازم تختار قسم واحد على الأقل! وش الأقسام المتاحة؟");
+              return;
+            }
+            isWaitingForTournamentModes = false;
+            isTournamentActive = true;
+            isTournamentPaused = false;
+            tournamentScores = {};
+            tournamentModeIndex = 0;
+            tournamentRoundMode = chosenTournamentModes[0];
+            sendToChat("تم الجولة بدت من " + tournamentTarget);
+            setTimeout(() => { resetIdleTimeout(); startTournamentRound(); }, 1000);
+            return;
+          }
+
+          const inputToMode = {
+            "مق": "wiki", "جش": "jash", "شرط": "shart", 
+            "دبل": "double", "اص": "as", "تك": "tak", "طش": "tash", "عكس": "aks"
+          };
+
+          let words = cleanMsg.split(/\s+/).map(w => w.trim()).filter(Boolean);
+          let validWords = words.filter(w => inputToMode[w]);
+
+          if (validWords.length === 0) return;
+
+          let duplicateFound = false;
+          let newModesAdded = [];
+
+          for (let w of validWords) {
+            let m = inputToMode[w];
+            if (chosenTournamentModes.includes(m)) {
+              duplicateFound = true;
+            } else {
+              newModesAdded.push(m);
+            }
+          }
+
+          if (duplicateFound) {
+            sendToChat("ذا موجود اصلا اختر غيره ولا اكتب 0");
+            return;
+          }
+
+          if (newModesAdded.length > 0) {
+            chosenTournamentModes.push(...newModesAdded);
+            const modeToArabic = {
+              "wiki": "مق", "jash": "جش", "shart": "شرط", 
+              "double": "دبل", "as": "اص", "tak": "تك", "tash": "طش", "aks": "عكس"
+            };
+            let modesListStr = chosenTournamentModes.map(m => modeToArabic[m]).join(" ");
+            sendToChat("الأقسام اللي بالجولة (" + modesListStr + ") اذا انتهيت اكتب (0)");
+          }
+          return;
+        }
+
+        if (cleanMsg === "عد") {
+          sendToChat("12333333333..@");
+          return;
+        }
+
+        if (cleanMsg === "ريست") {
+          delete userMaqCounts[senderName];
+          delete userJashCounts[senderName];
+          delete userShartCounts[senderName];
+          delete userDoubleCounts[senderName];
+          delete userAsCounts[senderName];
+          delete userTakCounts[senderName];
+          delete userTashCounts[senderName];
+          delete userAksCounts[senderName];
+          sendToChat("تم إعادة جميع الأقسام للوضع الافتراضي");
+          return;
+        }
+
+        const maqMatch = cleanMsg.match(/^مق(?:\s+(\d+))?$/);
+        if (maqMatch) {
+          if (maqMatch[1]) {
+            const n = parseInt(maqMatch[1]);
+            userMaqCounts[senderName] = n;
+            sendToChat("تم ثبتنا لك المقالات على " + n + " كلمه");
+            return;
+          } else {
+            const n = userMaqCounts[senderName] !== undefined ? userMaqCounts[senderName] : 0;
+            sentenceActive = false;
+            fetchAndSend(n, "wiki");
+            return;
+          }
+        }
+
+        const jashMatch = cleanMsg.match(/^جش(?:\s+(\d+))?$/);
+        if (jashMatch) {
+          if (jashMatch[1]) {
+            const n = parseInt(jashMatch[1]);
+            userJashCounts[senderName] = n;
+            sendToChat("تم ثبتنا لك الجش على " + n + " كلمه");
+            return;
+          } else {
+            const n = userJashCounts[senderName] !== undefined ? userJashCounts[senderName] : 0;
+            sentenceActive = false;
+            fetchAndSend(n, "jash");
+            return;
+          }
+        }
+
+        const shartMatch = cleanMsg.match(/^شرط(?:\s+(\d+))?$/);
+        if (shartMatch) {
+          if (shartMatch[1]) {
+            const n = parseInt(shartMatch[1]);
+            userShartCounts[senderName] = n;
+            sendToChat("تم ثبتنا لك الشرط على " + n + " كلمه");
+            return;
+          } else {
+            const n = userShartCounts[senderName] !== undefined ? userShartCounts[senderName] : 0;
+            sentenceActive = false;
+            fetchAndSend(n, "shart");
+            return;
+          }
+        }
+
+        const doubleMatch = cleanMsg.match(/^دبل(?:\s+(\d+))?$/);
+        if (doubleMatch) {
+          if (doubleMatch[1]) {
+            const n = parseInt(doubleMatch[1]);
+            userDoubleCounts[senderName] = n;
+            sendToChat("تم ثبتنا لك الدبل على " + n + " كلمه");
+            return;
+          } else {
+            const n = userDoubleCounts[senderName] !== undefined ? userDoubleCounts[senderName] : 0;
+            sentenceActive = false;
+            fetchAndSend(n, "double");
+            return;
+          }
+        }
+
+        const asMatch = cleanMsg.match(/^اص(?:\s+(\d+))?$/);
+        if (asMatch) {
+          if (asMatch[1]) {
+            const n = parseInt(asMatch[1]);
+            userAsCounts[senderName] = n;
+            sendToChat("تم ثبتنا لك الاص على " + n + " كلمه");
+            return;
+          } else {
+            const n = userAsCounts[senderName] !== undefined ? userAsCounts[senderName] : 0;
+            sentenceActive = false;
+            fetchAndSend(n, "as");
+            return;
+          }
+        }
+
+        const takMatch = cleanMsg.match(/^تك(?:\s+(\d+))?$/);
+        if (takMatch) {
+          if (takMatch[1]) {
+            const n = parseInt(takMatch[1]);
+            userTakCounts[senderName] = n;
+            sendToChat("تم ثبتنا لك التك على " + n + " كلمه");
+            return;
+          } else {
+            const n = userTakCounts[senderName] !== undefined ? userTakCounts[senderName] : 0;
+            sentenceActive = false;
+            fetchAndSend(n, "tak");
+            return;
+          }
+        }
+
+        const tashMatch = cleanMsg.match(/^طش(?:\s+(\d+))?$/);
+        if (tashMatch) {
+          if (tashMatch[1]) {
+            const n = parseInt(tashMatch[1]);
+            userTashCounts[senderName] = n;
+            sendToChat("تم ثبتنا لك الطش على " + n + " كلمه");
+            return;
+          } else {
+            const n = userTashCounts[senderName] !== undefined ? userTashCounts[senderName] : 0;
+            sentenceActive = false;
+            fetchAndSend(n, "tash");
+            return;
+          }
+        }
+
+        const aksMatch = cleanMsg.match(/^عكس(?:\s+(\d+))?$/);
+        if (aksMatch) {
+          if (aksMatch[1]) {
+            const n = parseInt(aksMatch[1]);
+            userAksCounts[senderName] = n;
+            sendToChat("تم ثبتنا لك العكس على " + n + " كلمه");
+            return;
+          } else {
+            const n = userAksCounts[senderName] !== undefined ? userAksCounts[senderName] : 0;
+            sentenceActive = false;
+            fetchAndSend(n, "aks");
+            return;
+          }
+        }
+        
+        if (sentenceActive && !isTournamentPaused) {
+          const commaCount = (cleanMsg.match(/[،,]/g) || []).length;
+          if (commaCount >= 4) continue; 
+
+          if (isAsMode && /[ٲٳڕࢥݦࢠٽںُۂۆڭڄ]/.test(cleanMsg)) {
+            continue;
+          }
+
+          const target = isCurrentTak ? getTakExpected(currentSentence) : currentSentence;
+
+          const normalize = (str) => {
+            return str
+              .replace(/[ـ\u0640]/g, "") 
+              .replace(/[\u064B-\u065F]/g, "") 
+              .replace(/[أإآٱ]/g, "ا")
+              .replace(/ة/g, "ه")
+              .replace(/[ىئ]/g, "ي")
+              .replace(/[،,.\/#!$%\^&\*;:{}=\-_`~()؟؛"⚡«»'']/g, "") 
+              .replace(/\s+/g, " ")
+              .trim();
+          };
+
+          const normUser = normalize(cleanMsg);
+          let normTarget = normalize(target);
+
+          if (isDoubleMode) {
+            normTarget = normTarget.split(/\s+/).filter(Boolean).map(w => `${w} ${w}`).join(" ");
+          }
+
+          let isMatch = false;
+          const userWords = normUser.split(/\s+/).filter(Boolean);
+          const targetWords = normTarget.split(/\s+/).filter(Boolean);
+
+          if (isShartMode || isDoubleMode || isAksMode) {
+            isMatch = (normUser === normTarget);
+          } else {
+            let tempUser = [...userWords];
+            isMatch = targetWords.length > 0 && targetWords.every(word => {
+              const idx = tempUser.indexOf(word);
+              if (idx !== -1) {
+                tempUser.splice(idx, 1);
+                return true;
+              }
+              return false;
+            });
+          }
+                
+          if (isMatch) {
+            sentenceActive = false;
+            const dur = (performance.now() - startTime) / 1000;
+            const wc = targetWords.length;
+            
+            let wpm = isCurrentTak ? Math.round((wc / dur) * 60) + 20 : Math.round((wc * 60) / dur);
+            
+            if (!isCurrentTak && !isDoubleMode) {
+              wpm += 25;
+            }
+
+            if (isDoubleMode) wpm = wpm * 2;
+
+            if (isTournamentActive) {
+              clearTimeout(tournamentTimeout);
+              tournamentScores[senderName] = (tournamentScores[senderName] || 0) + 1;
+              resetIdleTimeout();
+
+              if (tournamentScores[senderName] >= tournamentTarget) {
+                isTournamentActive = false;
+                clearTimeout(tournamentIdleTimeout);
+                setTimeout(() => sendToChat("م4"), 50);
+                setTimeout(() => sendToChat("م4"), 200);
+                setTimeout(() => sendToChat("م4"), 350);
+                setTimeout(() => sendToChat("مبروك الفائز في الجولة " + senderName + " يعطيكم العافية كل من شارك بالجولة"), 1500);
+              } else {
+                setTimeout(() => sendToChat("لـــ " + senderName + " / " + wpm), 50);
+                setTimeout(() => sendScoreboard(), 1000);
+                setTimeout(() => startTournamentRound(), 5000); 
+              }
+            } else {
+              setTimeout(() => sendToChat("كفو يا " + " " + senderName + " " + " سرعتك هي / " + wpm), 50);
+            }
+            return;
+          }
+        }
+      }
+    }
+  }).observe(chatBox, { childList: true, subtree: true });
+  alert("تم إضافة قسم عكس الجديد بنجاح ⚡!");
+})();
